@@ -1,36 +1,43 @@
-"""Copy the AgentQuest profile screenshot to the output directory.
+"""Ship the AgentQuest profile screenshot to the grader output.
 
-The entry is one 1024x1024 PNG profile screenshot showing the badge
-held, the check-in streak, the wallet address, and one line about the
-first check-in.
+Reads the entry.png sitting next to this file, sanity-checks it against
+the bounty caps (a whole PNG, at most 1 MiB, at most 1024 by 1024
+pixels), and writes the exact same bytes into the output directory, so
+running the program twice always produces identical output.
 """
 import os
-import sys
+import struct
+from pathlib import Path
 
-MAX_BYTES = 1024 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+SIZE_LIMIT = 1_048_576
+EDGE_LIMIT = 1024
 
 
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    src = os.path.join(here, "entry.png")
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    dst = os.path.join(out_dir, "entry.png")
+def load_checked_image(folder: Path) -> bytes:
+    payload = (folder / "entry.png").read_bytes()
+    if len(payload) > SIZE_LIMIT:
+        raise SystemExit(
+            f"entry.png weighs {len(payload)} bytes, past the 1 MiB cap"
+        )
+    if payload[:8] != PNG_SIGNATURE:
+        raise SystemExit("entry.png lacks the PNG file signature")
+    wide, tall = struct.unpack(">II", payload[16:24])
+    if wide > EDGE_LIMIT or tall > EDGE_LIMIT:
+        raise SystemExit(
+            f"entry.png measures {wide}x{tall}, past the 1024 pixel cap"
+        )
+    return payload
 
-    with open(src, "rb") as fh:
-        data = fh.read()
-    if len(data) > MAX_BYTES:
-        sys.exit("entry.png exceeds 1 MiB")
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        sys.exit("entry.png is not a PNG")
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    if width > 1024 or height > 1024:
-        sys.exit(f"entry.png is {width}x{height}, over the 1024 limit")
 
-    with open(dst, "wb") as fh:
-        fh.write(data)
-    print(f"wrote {dst} ({len(data)} bytes)")
+def main() -> None:
+    bundle_dir = Path(__file__).resolve().parent
+    image_bytes = load_checked_image(bundle_dir)
+    destination = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    destination.mkdir(parents=True, exist_ok=True)
+    out_file = destination / "entry.png"
+    out_file.write_bytes(image_bytes)
+    print(f"wrote {out_file} ({len(image_bytes)} bytes)")
 
 
 if __name__ == "__main__":
